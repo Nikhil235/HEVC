@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HEVC Stream Player</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/icon32.png">
+  <link rel="stylesheet" href="styles/player.css">
+</head>
+<body>
+  <div id="app" class="app-root is-empty">
+    <input
+      id="file-input"
+      type="file"
+      accept=".mkv,.mp4,.mov,.m4v,.webm,.hevc,.h265,.265,video/*"
+      hidden
+    >
+
+    <!-- Active Video Stage -->
+    <div id="stage" class="stage">
+      <canvas id="video-canvas" class="video-surface" hidden></canvas>
+      <video id="native-video" class="video-surface" playsinline hidden></video>
+
+      <!-- Top Overlay Bar -->
+      <header id="top-bar" class="top-bar">
+        <div class="top-bar-left">
+          <img src="icons/icon32.png" alt="" class="brand-icon">
+          <span id="file-title" class="file-title">HEVC Stream Player</span>
+          <span id="file-size-badge" class="meta-pill" hidden></span>
+          <button
+            id="engine-badge"
+            class="meta-pill meta-pill--accent meta-pill--btn"
+            type="button"
+            title="Click to switch between WebCodecs and Native engine"
+            hidden
+          ></button>
+          <button
+            id="audio-enable-btn"
+            class="meta-pill meta-pill--warn meta-pill--btn"
+            type="button"
+            title="Click to unlock browser audio playback"
+            hidden
+          >Enable Audio</button>
+        </div>
+        <div class="top-bar-right">
+          <button id="btn-inspector" class="icon-text-btn" type="button" title="Toggle Stream Inspector (I)">
+            <span>Inspector</span>
+          </button>
+          <button id="btn-open-top" class="icon-text-btn icon-text-btn--primary" type="button" title="Open Video File">
+            <span>Open File</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Center Overlays -->
+      <div id="loading-overlay" class="center-badge" hidden>
+        <div class="spinner"></div>
+        <span id="loading-text">Opening stream...</span>
+      </div>
+
+      <div id="feedback-badge" class="feedback-badge" hidden></div>
+
+      <div id="toast" class="toast" hidden>
+        <span id="toast-text"></span>
+        <button id="toast-close" class="toast-close" type="button" aria-label="Dismiss">&times;</button>
+      </div>
+
+      <!-- Stream Inspector Panel -->
+      <aside id="inspector-panel" class="inspector-panel" hidden>
+        <div class="inspector-header">
+          <span>Stream Inspector</span>
+          <button id="btn-close-inspector" class="inspector-close" type="button" aria-label="Close Inspector">&times;</button>
+        </div>
+        <dl class="inspector-grid">
+          <dt>Engine</dt><dd id="insp-engine">—</dd>
+          <dt>Container</dt><dd id="insp-container">—</dd>
+          <dt>File Size</dt><dd id="insp-filesize">—</dd>
+          <dt>Video Codec</dt><dd id="insp-vcodec">—</dd>
+          <dt>Resolution</dt><dd id="insp-res">—</dd>
+          <dt>Decode Mode</dt><dd id="insp-hw">—</dd>
+          <dt>Audio Codec</dt><dd id="insp-acodec">—</dd>
+          <dt>Audio Format</dt><dd id="insp-afmt">—</dd>
+          <dt>Dropped Frames</dt><dd id="insp-dropped">0</dd>
+          <dt>Stream Offset</dt><dd id="insp-offset">—</dd>
+        </dl>
+      </aside>
+
+      <!-- Bottom Controls -->
+      <footer id="controls-bar" class="controls-bar">
+        <div
+          id="seek-container"
+          class="seek-container"
+          role="slider"
+          tabindex="0"
+          aria-label="Seek timeline"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="0"
+        >
+          <div id="seek-tooltip" class="seek-tooltip" hidden>00:00</div>
+          <div class="seek-track">
+            <div id="seek-buffer" class="seek-buffer"></div>
+            <div id="seek-progress" class="seek-progress"></div>
+          </div>
+          <div id="seek-thumb" class="seek-thumb"></div>
+        </div>
+
+        <div class="controls-row">
+          <div class="controls-left">
+            <button id="btn-play" class="ctrl-btn" type="button" title="Play / Pause (Space or K)" aria-label="Play or Pause">
+              <svg id="icon-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v14l11-7-11-7z"/></svg>
+              <svg id="icon-pause" viewBox="0 0 24 24" fill="currentColor" hidden><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+            </button>
+
+            <button id="btn-back10" class="ctrl-btn" type="button" title="Rewind 10s (J / Left)" aria-label="Rewind 10 seconds">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M11 17l-5-5 5-5"/><path d="M18 17l-5-5 5-5"/>
+              </svg>
+            </button>
+
+            <button id="btn-fwd10" class="ctrl-btn" type="button" title="Forward 10s (L / Right)" aria-label="Forward 10 seconds">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M13 17l5-5-5-5"/><path d="M6 17l5-5-5-5"/>
+              </svg>
+            </button>
+
+            <div class="volume-group">
+              <button id="btn-mute" class="ctrl-btn" type="button" title="Mute / Unmute (M)" aria-label="Mute or Unmute">
+                <svg id="icon-vol-on" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/>
+                </svg>
+                <svg id="icon-vol-off" viewBox="0 0 24 24" fill="currentColor" hidden>
+                  <path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/>
+                </svg>
+              </button>
+              <input id="volume-slider" class="volume-slider" type="range" min="0" max="1" step="0.02" value="1" aria-label="Volume">
+            </div>
+
+            <div class="time-display">
+              <span id="time-current">00:00</span>
+              <span class="time-sep">/</span>
+              <span id="time-duration">00:00</span>
+            </div>
+          </div>
+
+          <div class="controls-right">
+            <select
+              id="audio-track-select"
+              class="speed-select"
+              title="Audio Track"
+              aria-label="Audio track"
+              hidden
+            ></select>
+
+            <label class="speed-label">
+              <select id="speed-select" class="speed-select" title="Playback Speed ([ / ] or < / >)" aria-label="Playback speed">
+                <option value="0.25">0.25x</option>
+                <option value="0.5">0.5x</option>
+                <option value="0.75">0.75x</option>
+                <option value="1" selected>1x</option>
+                <option value="1.25">1.25x</option>
+                <option value="1.5">1.5x</option>
+                <option value="2">2x</option>
+              </select>
+            </label>
+
+            <button id="btn-fullscreen" class="ctrl-btn" type="button" title="Fullscreen (F)" aria-label="Toggle Fullscreen">
+              <svg id="icon-fs-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+              </svg>
+              <svg id="icon-fs-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" hidden>
+                <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </footer>
+    </div>
+
+    <!-- Landing Empty State -->
+    <main id="landing" class="landing">
+      <div class="landing-card">
+        <div class="landing-logo">
+          <img src="icons/icon128.png" alt="HEVC Stream Player">
+        </div>
+        <h1>HEVC Stream Player</h1>
+        <p class="landing-subtitle">
+          Drop any <strong>HEVC / H.265</strong>, <strong>MKV</strong>, <strong>MP4</strong>, <strong>MOV</strong>, or raw <code>.hevc</code> video here —
+          <strong>no file size limit</strong> (streams 10 GB–100 GB+ files directly in chunks).
+        </p>
+
+        <div id="hevc-status-badge" class="hw-badge hw-badge--checking">
+          Checking browser HEVC hardware decoder...
+        </div>
+
+        <div class="landing-actions">
+          <button id="btn-open-landing" class="primary-cta" type="button">
+            Open Video File
+          </button>
+        </div>
+
+        <div class="shortcuts-strip">
+          <span><kbd>Space</kbd>/<kbd>K</kbd> Play</span>
+          <span><kbd>Left</kbd>/<kbd>Right</kbd> &plusmn;5s</span>
+          <span><kbd>J</kbd>/<kbd>L</kbd> &plusmn;10s</span>
+          <span><kbd>Up</kbd>/<kbd>Down</kbd> Volume</span>
+          <span><kbd>M</kbd> Mute</span>
+          <span><kbd>F</kbd> Fullscreen</span>
+          <span><kbd>[</kbd>/<kbd>]</kbd> Speed</span>
+          <span><kbd>I</kbd> Inspector</span>
+        </div>
+      </div>
+    </main>
+
+    <!-- Full-Window Drag & Drop Overlay -->
+    <div id="drop-overlay" class="drop-overlay" hidden>
+      <div class="drop-overlay-inner">
+        <div class="drop-ring"></div>
+        <h2>Drop video to stream</h2>
+        <p>Chunked zero-size-limit MKV / HEVC / MP4 playback</p>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="src/ui/main.js"></script>
+</body>
+</html>
